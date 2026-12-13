@@ -31,6 +31,10 @@ endif()
 
 project(GZDoom)
 
+if (WIN32 AND NOT MSVC)
+	message(FATAL_ERROR "Windows builds of GZDoom require MSVC or a compatible toolchain. The selected compiler (${CMAKE_CXX_COMPILER_ID}) is not supported. The Windows ZMusic, VPX, and WebP dependencies in this repository are prebuilt for MSVC-compatible toolchains. Use a Visual Studio/MSVC profile and run auto-setup-windows.cmd, or provide MinGW-compatible variants of ZMusic, VPX, and WebP plus pkg-config.")
+endif()
+
 if (WIN32 AND VCPKG_TOOLCHAIN)
 	option(LIBVPX_VCPKG "Use libvpx from vcpkg" OFF)
 endif()

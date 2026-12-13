@@ -51,32 +51,95 @@ goto aftercopyright
 
 
 setlocal
+
+set "AUTO_RTGL_SDK="
+if not defined RTGL1_SDK_PATH (
+	set "RTGL1_SDK_PATH=%~dp0build\rtgl-sdk"
+	set "AUTO_RTGL_SDK=1"
+)
+
+if not exist "%~dp0build" mkdir "%~dp0build"
+if not exist "%RTGL1_SDK_PATH%\Include\RTGL1\RTGL1.h" if defined AUTO_RTGL_SDK (
+	git clone --depth 1 https://github.com/vs-shirokii/RTGL.git "%RTGL1_SDK_PATH%"
+	if errorlevel 1 exit /b 1
+)
+if exist "%RTGL1_SDK_PATH%\.git" (
+	set "RTGL_SAFE_DIR=%RTGL1_SDK_PATH%"
+	set "RTGL_SAFE_DIR=%RTGL_SAFE_DIR:\=/%"
+	git -c safe.directory=%RTGL_SAFE_DIR% -C "%RTGL1_SDK_PATH%" pull --ff-only
+	if errorlevel 1 exit /b 1
+)
+if not exist "%RTGL1_SDK_PATH%\Include\RTGL1\RTGL1.h" (
+	echo ERROR: RTGL1_SDK_PATH does not contain Include\RTGL1\RTGL1.h:
+	echo        %RTGL1_SDK_PATH%
+	exit /b 1
+)
+findstr /C:"RgInterface" "%RTGL1_SDK_PATH%\Include\RTGL1\RTGL1.h" >nul
+if errorlevel 1 (
+	echo ERROR: The configured RTGL1 SDK is incompatible with this GZDoom revision.
+	echo        %RTGL1_SDK_PATH%\Include\RTGL1\RTGL1.h does not declare RgInterface.
+	exit /b 1
+)
+
+git -C "%~dp0." submodule sync --recursive
+if errorlevel 1 exit /b 1
+git -C "%~dp0." submodule update --init --recursive
+if errorlevel 1 exit /b 1
+
 rem -- Always operate within the build folder
-if not exist "%~dp0\build" mkdir "%~dp0\build"
-pushd "%~dp0\build"
+pushd "%~dp0build"
 
-if exist vcpkg if exist vcpkg\* git -C ./vcpkg pull
+set "VCPKG_SAFE_DIR=%CD%\vcpkg"
+set "VCPKG_SAFE_DIR=%VCPKG_SAFE_DIR:\=/%"
+set "ZMUSIC_SAFE_DIR=%CD%\zmusic"
+set "ZMUSIC_SAFE_DIR=%ZMUSIC_SAFE_DIR:\=/%"
+
 if not exist vcpkg git clone https://github.com/microsoft/vcpkg
+if errorlevel 1 goto failed
+if exist vcpkg\.git git -c safe.directory=%VCPKG_SAFE_DIR% -C vcpkg pull --ff-only
+if errorlevel 1 goto failed
 
-if exist zmusic if exist vcpkg\* git -C ./zmusic pull
 if not exist zmusic git clone https://github.com/zdoom/zmusic
+if errorlevel 1 goto failed
+if exist zmusic\.git git -c safe.directory=%ZMUSIC_SAFE_DIR% -C zmusic pull --ff-only
+if errorlevel 1 goto failed
 
-mkdir "%~dp0\build\zmusic\build"
-mkdir "%~dp0\build\vcpkg_installed"
+if not exist "zmusic\build" mkdir "zmusic\build"
+if not exist "vcpkg_installed" mkdir "vcpkg_installed"
+
+rem -- ZMusic pins an older YASM baseline port; use the updated port checked out above.
+if not exist "vcpkg-overlays\yasm" mkdir "vcpkg-overlays\yasm"
+xcopy /E /I /Y "vcpkg\ports\yasm\*" "vcpkg-overlays\yasm" >nul
+if errorlevel 1 goto failed
 
 cmake -A x64 -S ./zmusic -B ./zmusic/build ^
 	-DCMAKE_TOOLCHAIN_FILE=../vcpkg/scripts/buildsystems/vcpkg.cmake ^
+	-DVCPKG_OVERLAY_PORTS=%CD%/vcpkg-overlays ^
 	-DVCPKG_LIBSNDFILE=1 ^
-	-DVCPKG_INSTALLLED_DIR=../vcpkg_installed/
+	-DVCPKG_INSTALLED_DIR=%CD%/vcpkg_installed
+if errorlevel 1 goto failed
+
 cmake --build ./zmusic/build --config Release -- -maxcpucount -verbosity:minimal
+if errorlevel 1 goto failed
 
 cmake -A x64 -S .. -B . ^
 	-DCMAKE_TOOLCHAIN_FILE=./vcpkg/scripts/buildsystems/vcpkg.cmake ^
+	-DVCPKG_OVERLAY_PORTS=%CD%/vcpkg-overlays ^
 	-DZMUSIC_INCLUDE_DIR=./zmusic/include ^
 	-DZMUSIC_LIBRARIES=./zmusic/build/source/Release/zmusic.lib ^
-	-DVCPKG_INSTALLLED_DIR=./vcpkg_installed/
+	-DVCPKG_INSTALLED_DIR=%CD%/vcpkg_installed ^
+	-DHAVE_RT=ON
+if errorlevel 1 goto failed
+
 cmake --build . --config RelWithDebInfo -- -maxcpucount -verbosity:minimal
+if errorlevel 1 goto failed
 
 rem -- If successful, show the build
 if exist RelWithDebInfo\gzdoom.exe explorer.exe RelWithDebInfo
+popd
+exit /b 0
+
+:failed
+popd
+exit /b 1
 

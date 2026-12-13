@@ -1,3 +1,7 @@
+# Purpose of this Fork
+
+Project builds out of the box, under Windows 11 with Microsoft Visual Studio 2026.
+
 # GZDoom: Ray Traced
 
 **GZDoom: Ray Traced** introduces a path tracing renderer to **GZDoom**, a Doom source port.
